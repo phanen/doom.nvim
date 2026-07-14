@@ -1,0 +1,145 @@
+*doom.txt*  Playable Doom-like first-person shooter inside Neovim
+
+==============================================================================
+CONTENTS                                                  *doom-contents*
+
+  1. Introduction .............................. |doom-introduction|
+  2. Setup ...................................... |doom-setup|
+  3. Commands ................................... |doom-commands|
+  4. Lua API .................................... |doom-api|
+  5. Architecture ............................... |doom-architecture|
+  6. Purity contract ............................ |doom-purity|
+
+==============================================================================
+1. Introduction                                       *doom-introduction*
+
+doom.nvim is a single-player first-person Doom-like raycaster that runs
+entirely inside Neovim. Every visible pixel is generated in pure Lua by
+`lua/doom/raycast.lua` and `lua/doom/game.lua`. The plugin does not embed
+or depend on any external game engine, SQLite, or SQL scripts; the whole
+simulation (movement, collision, raycasting, sprites, enemy AI, doors,
+pickups, weapon fire, status transitions) is regular Lua code that lives
+inside this plugin.
+
+WASD moves you, J/L or arrow keys turn, Space fires, E interacts, P
+pauses, R restarts after death or victory, Ctrl-C exits.
+
+==============================================================================
+2. Setup                                                   *doom-setup*
+
+This plugin requires:
+
+  - Neovim 0.10 or newer (uses `vim.uv`, modern extmark semantics,
+    `vim.api.nvim_set_hl`).
+  - No external runtime dependencies.
+
+Recommended setup with lazy.nvim: >
+
+    {
+      'you/doom.nvim',
+      cmd = { 'DoomPlay', 'DoomPause', 'DoomReset', 'DoomClose' },
+      config = function()
+        require('doom').setup()
+      end,
+    }
+<
+
+==============================================================================
+3. Commands                                              *doom-commands*
+
+                                                                *:DoomPlay*
+:DoomPlay[!]     Open the doom buffer in a new tab and start the
+                 30 Hz render loop. With `!`, enter the new window
+                 (useful when scripting from another window).
+
+                                                              *:DoomPause*
+:DoomPause       Stop the render timer; the current frame stays on
+                 screen.
+
+                                                               *:DoomReset*
+:DoomReset       Reset the live game state to its initial spawn and
+                 redraw the current frame.
+
+                                                               *:DoomClose*
+:DoomClose       Tear down the doom buffer and stop the render timer.
+
+==============================================================================
+4. Lua API                                                     *doom-api*
+
+require('doom').setup()                                      *doom.setup()*
+    Open a doom session and register user commands.
+
+require('doom').open()                                        *doom.open()*
+    Open a doom session without starting the timer.
+
+require('doom').play(enter?)                                  *doom.play()*
+    Open the doom tab window and start ticking.
+
+require('doom').pause()                                      *doom.pause()*
+    Stop the render timer.
+
+require('doom').reset()                                      *doom.reset()*
+    Reset the live game state.
+
+require('doom').feed(raw)                                      *doom.feed()*
+    Push one raw byte sequence into the next tick. Useful for tests.
+
+require('doom').close()                                      *doom.close()*
+    Tear down the doom buffer, timer, and state.
+
+require('doom').session()                                  *doom.session()*
+    Get the current session table or `nil`.
+
+==============================================================================
+5. Architecture                                      *doom-architecture*
+
+lua/doom/
+  init.lua    public API; DoomPlay / DoomPause / DoomReset / DoomClose
+  game.lua    game state (settings, clock, player, entities, doors) +
+              atomic tick: clock, dead/won, pause, player motion,
+              pickup, door, weapon, enemies, status transitions
+  level.lua   hardcoded level data: 18x18 map, materials, entity types,
+              entity spawns, sprite pixels, player spawn, weapon stats
+  raycast.lua DDA raycaster; per-column wall height/texture; sky + floor;
+              sprite projection with depth-buffer occlusion; weapon /
+              crosshair / HUD overlay; status effects (dead red, won
+              green, paused gray, damage flash)
+  render.lua  cell grids -> nvim buffer + extmarks with dynamically
+              created DoomPx_<fg>_<bg> highlight groups
+  view.lua    doom buffer / window / uv_timer at 30 Hz
+  input.lua   vim keymap (w/a/s/d/.../arrows/space) -> raw bytes
+
+The game loop runs one synchronous tick per uv_timer firing:
+
+  1. update terminal dimensions and advance the clock
+  2. derive per-tick action events from raw key tokens
+  3. handle restart-after-dead/won
+  4. toggle pause
+  5. tick player (movement, collision, rotation, damage-flash decay)
+  6. resolve pickups (token / health / ammo)
+  7. resolve door interaction (lock + token, open/close)
+  8. fire weapon (DDA hitscan, ammo + cooldown, enemy damage)
+  9. tick enemies (chase player, attack when in range with line-of-sight)
+ 10. transition status (dead on hp<=0; won on exit with boss dead)
+
+After the tick, raycast.render builds a width*height grid of packed-rgb
+pixels; render.apply paints the cells into the doom buffer as extmark
+highlight runs, with a HUD strip on the bottom three rows.
+
+==============================================================================
+6. Purity contract                                       *doom-purity*
+
+`test/doom/purity_spec.lua` walks every file in `lua/` and fails if any
+forbidden game-action literal appears outside `game.lua`, `input.lua`,
+`level.lua`, or `raycast.lua`:
+
+    forward, backward, strafe_left, strafe_right, turn_left, turn_right,
+    fire_pressed, interact_pressed, restart_pressed, pause_pressed,
+    player_radius, move_speed, turn_speed, sprite_scale, weapon_state,
+    muzzle_until, boss, deadlock, orphan, lock_waiter, token, ammo,
+    health, pickup_kind, is_boss, has_token, damage_flash
+
+`view.lua` and `render.lua` are intentionally framework code and may not
+contain any gameplay literals.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

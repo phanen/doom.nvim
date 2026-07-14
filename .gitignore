@@ -1,0 +1,5 @@
+deps/
+.doomql/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
