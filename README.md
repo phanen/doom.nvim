@@ -1,5 +1,7 @@
 # doom.nvim
 
+https://github.com/user-attachments/assets/167ecf9e-0b93-4593-bd12-d14d1aa2fb08
+
 ```lua
 { 'phanen/doom.nvim', cmd = { 'DoomPlay' } }
 ```
