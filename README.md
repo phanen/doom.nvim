@@ -45,7 +45,7 @@ make emmylua-check
 
 ## Credits
 
-* https://github.com/anomalyco/doomql
+* https://github.com/petergpt/doomql
 
 ## License
 
